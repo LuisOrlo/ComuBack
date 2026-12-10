@@ -184,37 +184,6 @@ class CursoAbiertoController extends Controller
             $query->where('modalidad', $request->modalidad);
         }
 
-        if ($request->filled('estado')) {
-            $estado = $request->estado;
-            if ($estado === 'en_progreso') {
-                $query->where(function ($q) {
-                    $q->where('estado', 'en_progreso')
-                      ->orWhere(function ($q2) {
-                          $q2->where('fecha_inicio', '<=', now())
-                             ->where(function ($q3) {
-                                 $q3->where('fecha_fin', '>=', now())
-                                    ->orWhereNull('fecha_fin');
-                             });
-                      });
-                });
-            } elseif ($estado === 'completado') {
-                $query->where(function ($q) {
-                    $q->where('estado', 'completado')
-                      ->orWhere('fecha_fin', '<', now());
-                });
-            } elseif ($estado === 'pendiente') {
-                $query->where(function ($q) {
-                    $q->where('estado', 'pendiente')
-                      ->where(function ($q2) {
-                          $q2->where('fecha_inicio', '>', now())
-                             ->orWhereNull('fecha_inicio');
-                      });
-                });
-            } else {
-                $query->where('estado', $estado);
-            }
-        }
-
         if ($request->filled('categoria')) {
             $query->whereHas('catalogo', fn($q) => $q->where('categoria', $request->categoria));
         }
@@ -242,6 +211,65 @@ class CursoAbiertoController extends Controller
             $query->buscar($search);
         }
 
+        // Conteos por estado respetando el resto de filtros (ciudad, modalidad, búsqueda, fechas)
+        $now = now();
+        $baseQuery = clone $query;
+        $conteosEstado = [
+            'todos' => (clone $baseQuery)->count(),
+            'en_progreso' => (clone $baseQuery)->where(function ($q) use ($now) {
+                $q->where('estado', 'en_progreso')
+                  ->orWhere(function ($q2) use ($now) {
+                      $q2->where('fecha_inicio', '<=', $now)
+                         ->where(function ($q3) use ($now) {
+                             $q3->where('fecha_fin', '>=', $now)
+                                ->orWhereNull('fecha_fin');
+                         });
+                  });
+            })->count(),
+            'pendiente' => (clone $baseQuery)->where(function ($q) use ($now) {
+                $q->where('estado', 'pendiente')
+                  ->where(function ($q2) use ($now) {
+                      $q2->where('fecha_inicio', '>', $now)
+                         ->orWhereNull('fecha_inicio');
+                  });
+            })->count(),
+            'completado' => (clone $baseQuery)->where(function ($q) use ($now) {
+                $q->where('estado', 'completado')
+                  ->orWhere('fecha_fin', '<', $now);
+            })->count(),
+        ];
+
+        if ($request->filled('estado')) {
+            $estado = $request->estado;
+            if ($estado === 'en_progreso') {
+                $query->where(function ($q) use ($now) {
+                    $q->where('estado', 'en_progreso')
+                      ->orWhere(function ($q2) use ($now) {
+                          $q2->where('fecha_inicio', '<=', $now)
+                             ->where(function ($q3) use ($now) {
+                                 $q3->where('fecha_fin', '>=', $now)
+                                    ->orWhereNull('fecha_fin');
+                             });
+                      });
+                });
+            } elseif ($estado === 'completado') {
+                $query->where(function ($q) use ($now) {
+                    $q->where('estado', 'completado')
+                      ->orWhere('fecha_fin', '<', $now);
+                });
+            } elseif ($estado === 'pendiente') {
+                $query->where(function ($q) use ($now) {
+                    $q->where('estado', 'pendiente')
+                      ->where(function ($q2) use ($now) {
+                          $q2->where('fecha_inicio', '>', $now)
+                             ->orWhereNull('fecha_inicio');
+                      });
+                });
+            } else {
+                $query->where('estado', $estado);
+            }
+        }
+
         $query->orderBy('created_at', 'desc');
 
         $perPage = $request->get('per_page', 15);
@@ -254,6 +282,7 @@ class CursoAbiertoController extends Controller
                 'per_page' => $cursos->perPage(),
                 'current_page' => $cursos->currentPage(),
                 'last_page' => $cursos->lastPage(),
+                'conteos_estado' => $conteosEstado,
             ]
         ]);
     }
