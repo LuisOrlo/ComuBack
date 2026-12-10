@@ -5,7 +5,6 @@ namespace App\Services;
 use App\Models\CursoAbierto;
 use App\Models\Matricula;
 use App\Models\SolicitudInscripcion;
-use Carbon\Carbon;
 
 class RegistrationValidationService
 {
@@ -64,12 +63,7 @@ class RegistrationValidationService
             $errores[] = 'El curso no está disponible para inscripciones';
         }
 
-        // 4. Validar que la fecha del curso no haya superado los 7 días desde su inicio
-        if ($curso->fecha_inicio && Carbon::parse($curso->fecha_inicio)->startOfDay()->lt(Carbon::today()->subDays(7))) {
-            $errores[] = 'El curso ya ha comenzado';
-        }
-
-        // 5. Validar capacidad disponible.
+        // 4. Validar capacidad disponible.
         // Los personalizados no usan el contador cacheado: las matrículas
         // aprobadas/vigentes son la fuente de verdad de sus cupos.
         $ocupados = $curso->es_personalizado

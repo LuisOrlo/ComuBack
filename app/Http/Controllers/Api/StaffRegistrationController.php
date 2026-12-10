@@ -1224,7 +1224,7 @@ class StaffRegistrationController extends Controller
      */
     public function uploadComprobante(string $id, Request $request)
     {
-        $request->validate(['archivo' => 'required|file|image|max:20480']);
+        $request->validate(['archivo' => 'required|file|mimes:jpeg,png,jpg,webp,pdf|max:20480']);
         $solicitud = SolicitudInscripcion::findOrFail($id);
         $service = app(StorageCleanupService::class);
 

@@ -66,7 +66,7 @@ class StoreRegistrationRequest extends FormRequest
             
             // Comprobante (URL o archivo)
             'archivo_comprobante_url' => 'nullable|string|max:500',
-            'archivo_comprobante' => 'nullable|file|image|max:20480',
+            'archivo_comprobante' => 'nullable|file|mimes:jpeg,png,jpg,webp,pdf|max:20480',
             'archivo_cedula_url' => 'required_without:archivo_cedula|nullable|string|max:500',
             'archivo_cedula' => [
                 'required_without:archivo_cedula_url',
@@ -132,7 +132,7 @@ class StoreRegistrationRequest extends FormRequest
             'archivo_comprobante_url.max' => 'La URL del comprobante es demasiado larga',
             'archivo_comprobante_url.url' => 'La URL del comprobante no es válida',
             'archivo_comprobante.max' => 'El comprobante no debe superar los 20 MB',
-            'archivo_comprobante.image' => 'El comprobante debe ser una imagen',
+            'archivo_comprobante.mimes' => 'El comprobante debe ser una imagen (JPG, PNG, WEBP) o un documento PDF',
             'archivo_comprobante.file' => 'El comprobante debe ser un archivo válido',
             'archivo_cedula_url.max' => 'La URL de la cédula es demasiado larga',
             'archivo_cedula.max' => 'El archivo de la cédula no debe superar los 20 MB',
@@ -158,6 +158,10 @@ class StoreRegistrationRequest extends FormRequest
         // la fecha real del pago si corresponde.
         if (!$this->filled('fecha_pago_declarada')) {
             $this->merge(['fecha_pago_declarada' => now()->toDateString()]);
+        }
+
+        if (!$this->filled('tipo_comprobante')) {
+            $this->merge(['tipo_comprobante' => 'transferencia']);
         }
 
         // Si es estudiante registrado, limpiar campos de datos personales
