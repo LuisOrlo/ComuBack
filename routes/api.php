@@ -114,6 +114,8 @@ use Illuminate\Support\Facades\Route;
     // Cursos abiertos (público, solo lectura para matrícula)
     Route::get('cursos-abiertos', [CursoAbiertoController::class, 'disponibles'])
         ->name('public.cursos-abiertos.index');
+    Route::get('cursos-publicos', [CursoAbiertoController::class, 'carteleraPublica'])
+        ->name('public.cursos-publicos.index');
     Route::get('cursos-abiertos/{id}/publico', [CursoAbiertoController::class, 'showPublico'])
         ->name('public.cursos-abiertos.show');
     Route::get('academic/cursos-abiertos/{id}/publico', [CursoAbiertoController::class, 'showPublico'])

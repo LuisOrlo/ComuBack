@@ -105,6 +105,160 @@ class CursoAbiertoController extends Controller
         ]);
     }
 
+    /**
+     * GET /api/cursos-publicos
+     * Cartelera pública puramente informativa de cursos por iniciar o recién iniciados (máx. 14 días).
+     * Aislado del endpoint de matrícula para no afectar otros flujos.
+     */
+    public function carteleraPublica(Request $request)
+    {
+        $dias = is_numeric($request->dias_desde_inicio)
+            ? max(0, min(60, (int) $request->dias_desde_inicio))
+            : 14;
+
+        $hoy = \Carbon\Carbon::today();
+        $limiteInicio = (clone $hoy)->subDays($dias)->toDateString();
+
+        $query = CursoAbierto::query()
+            ->select([
+                'id',
+                'catalogo_curso_id',
+                'nombre_instancia',
+                'fecha_inicio',
+                'fecha_fin',
+                'es_activo',
+                'modalidad',
+                'ciudad_id',
+                'horario_id',
+                'precio_base',
+                'precio_matricula',
+                'estado',
+            ])
+            ->with([
+                'catalogo:id,nombre,categoria,color,horas_totales',
+                'ciudad:id,nombre',
+                'horario:id,hora_inicio,hora_fin,nombre_referencial,dia_semana',
+                'horario.diasSemana',
+                'modulos' => function ($q) {
+                    $q->select(['id', 'curso_abierto_id', 'numero_orden', 'nombre_modulo', 'precio_base'])
+                      ->orderBy('numero_orden', 'asc');
+                },
+            ])
+            ->where('es_activo', true)
+            ->where(function ($q) {
+                $q->where('es_personalizado', false)
+                  ->orWhere(function ($legacy) {
+                      $legacy->whereNull('es_personalizado')
+                             ->whereDoesntHave('catalogo', function ($catalogo) {
+                                 $catalogo->where('categoria', 'personalizado');
+                             });
+                  });
+            })
+            ->where(function ($q) {
+                $q->whereNull('estado')
+                  ->orWhereNotIn('estado', ['completado', 'cancelado']);
+            })
+            ->whereNotNull('fecha_inicio')
+            ->whereDate('fecha_inicio', '>=', $limiteInicio)
+            ->where(function ($q) use ($hoy) {
+                $q->whereNull('fecha_fin')
+                  ->orWhereDate('fecha_fin', '>=', $hoy->toDateString());
+            })
+            ->orderBy('fecha_inicio', 'asc');
+
+        $cursos = $query->get();
+
+        $datos = $cursos
+            ->filter(fn ($curso) => !in_array($curso->estado, ['completado', 'cancelado'], true))
+            ->map(function ($curso) use ($hoy) {
+                $precioBase = round((float) ($curso->precio_base ?? 0), 2);
+                $precioInscripcion = round((float) ($curso->precio_matricula ?? 0), 2);
+
+                $modulosLista = $curso->modulos
+                    ->sortBy('numero_orden')
+                    ->values()
+                    ->map(function ($m, $idx) use ($precioBase) {
+                        $precioMod = $m->precio_base !== null ? round((float) $m->precio_base, 2) : $precioBase;
+                        return [
+                            'numero_orden' => (int) ($m->numero_orden ?? ($idx + 1)),
+                            'nombre_modulo' => $m->nombre_modulo ?: ('Módulo ' . ($m->numero_orden ?? ($idx + 1))),
+                            'precio_base' => $precioMod,
+                        ];
+                    });
+
+                $cantidadModulos = $modulosLista->count();
+                $subtotalModulos = $cantidadModulos > 0
+                    ? round((float) $modulosLista->sum('precio_base'), 2)
+                    : $precioBase;
+                $tienePreciosDiferenciados = $modulosLista->pluck('precio_base')->unique()->count() > 1;
+                $precioTotal = round($subtotalModulos + $precioInscripcion, 2);
+
+                // Extraer días de semana (1 = Lunes .. 7 = Domingo)
+                $diasHorario = [];
+                if ($curso->horario) {
+                    if ($curso->horario->diasSemana && $curso->horario->diasSemana->isNotEmpty()) {
+                        $diasHorario = $curso->horario->diasSemana
+                            ->pluck('dia_semana')
+                            ->map(fn ($d) => (int) $d)
+                            ->filter(fn ($d) => $d >= 1 && $d <= 7)
+                            ->unique()
+                            ->sort()
+                            ->values()
+                            ->all();
+                    } elseif (is_array($curso->horario->dia_semana)) {
+                        $diasHorario = collect($curso->horario->dia_semana)
+                            ->map(fn ($d) => (int) $d)
+                            ->filter(fn ($d) => $d >= 1 && $d <= 7)
+                            ->unique()
+                            ->sort()
+                            ->values()
+                            ->all();
+                    }
+                }
+
+                $fechaInicioCarbon = $curso->fecha_inicio ? \Carbon\Carbon::parse($curso->fecha_inicio)->startOfDay() : null;
+                $estadoPublico = ($fechaInicioCarbon && $fechaInicioCarbon->lte($hoy))
+                    ? 'recien_iniciado'
+                    : 'por_iniciar';
+
+                return [
+                    'id' => $curso->id,
+                    'nombre' => $curso->nombre_instancia ?: ($curso->catalogo?->nombre ?: 'Curso'),
+                    'catalogo_nombre' => $curso->catalogo?->nombre,
+                    'categoria' => $curso->catalogo?->categoria ?: 'General',
+                    'color' => $curso->catalogo?->color ?: '#fd761a',
+                    'horas_totales' => $curso->catalogo?->horas_totales ? (int) $curso->catalogo->horas_totales : null,
+                    'modalidad' => $curso->modalidad ?: 'presencial',
+                    'ciudad' => $curso->ciudad?->nombre,
+                    'estado_publico' => $estadoPublico,
+                    'fecha_inicio' => $curso->fecha_inicio?->format('Y-m-d'),
+                    'fecha_fin' => $curso->fecha_fin?->format('Y-m-d'),
+                    'horario' => $curso->horario ? [
+                        'dias' => $diasHorario,
+                        'hora_inicio' => $curso->horario->hora_inicio ? substr((string) $curso->horario->hora_inicio, 0, 5) : null,
+                        'hora_fin' => $curso->horario->hora_fin ? substr((string) $curso->horario->hora_fin, 0, 5) : null,
+                        'nombre_referencial' => $curso->horario->nombre_referencial,
+                    ] : null,
+                    'precio_base' => $precioBase,
+                    'precio_inscripcion' => $precioInscripcion,
+                    'cantidad_modulos' => $cantidadModulos,
+                    'modulos' => $modulosLista->all(),
+                    'tiene_precios_diferenciados' => $tienePreciosDiferenciados,
+                    'subtotal_modulos' => $subtotalModulos,
+                    'precio_total' => $precioTotal,
+                ];
+            })
+            ->values();
+
+        return response()->json([
+            'data' => $datos,
+            'meta' => [
+                'total' => $datos->count(),
+                'dias_desde_inicio' => $dias,
+            ],
+        ]);
+    }
+
     public function index(Request $request)
     {
         $validator = Validator::make($request->all(), [
