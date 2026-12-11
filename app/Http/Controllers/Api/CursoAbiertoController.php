@@ -224,8 +224,7 @@ class CursoAbiertoController extends Controller
                 return [
                     'id' => $curso->id,
                     'nombre' => $curso->nombre_instancia ?: ($curso->catalogo?->nombre ?: 'Curso'),
-                    'catalogo_nombre' => $curso->catalogo?->nombre,
-                    'categoria' => $curso->catalogo?->categoria ?: 'General',
+                    'catalogo_nombre' => $curso->catalogo?->nombre ?: 'Sin catálogo',
                     'color' => $curso->catalogo?->color ?: '#fd761a',
                     'horas_totales' => $curso->catalogo?->horas_totales ? (int) $curso->catalogo->horas_totales : null,
                     'modalidad' => $curso->modalidad ?: 'presencial',
